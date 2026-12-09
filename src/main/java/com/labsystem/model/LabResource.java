@@ -26,14 +26,26 @@ public abstract class LabResource {
         return status;
     }
 
+    public String getLocation() {
+        return location;
+    }
+    
     public void setStatus(ResourceStatus status) {
         this.status = status;
     }
 
-    public String getLocation() {
-        return location;
+    public void setId(String id) {
+        this.id = id;
     }
 
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public void setLocation(String location) {
+        this.location = location;
+    }
+    
     @Override
     public String toString() {
         return String.format(
@@ -41,4 +53,6 @@ public abstract class LabResource {
             id, name, status, location
         );
     }
+
+
 }
