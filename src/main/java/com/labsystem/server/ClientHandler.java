@@ -51,9 +51,5 @@ public class ClientHandler implements Runnable {
                 System.out.println("Could not close socket");
             }
         }
-<<<<<<< Updated upstream
     }
 }
-
-=======
->>>>>>> Stashed changes
