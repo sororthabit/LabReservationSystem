@@ -41,7 +41,8 @@ CREATE TABLE time_slot_bookings (
 
     CHECK (end_time > start_time),
 
-    CHECK (status IN ('PENDING', 'CONFIRMED', 'CANCELLED')),
+    CONSTRAINT chk_booking_status
+        CHECK (status IN ('PENDING', 'CONFIRMED', 'CANCELLED', 'COMPLETED')),
 
     INDEX idx_resource_time (resource_id, start_time, end_time)
 ) ENGINE=InnoDB;
