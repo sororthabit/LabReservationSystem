@@ -119,6 +119,7 @@ public class WireframeUI extends JFrame {
                             + "with the server. Please try again.");
                 } finally {
                     bookButton.setEnabled(true);
+                    JOptionPane.showMessageDialog(WireframeUI.this, statusArea.getText());
                 }
             }
         }.execute();
