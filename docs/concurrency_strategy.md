@@ -125,5 +125,7 @@ DoubleBookingException: الفترة المطلوبة تتداخل مع حجز C
 مراجعة حالة الحجز( PENDING مقابل CONFIRMED)
 يُدرج مسار الحجز الفعلي عبر السيرفر (LabServer → ClientHandler → BookingService.bookResource() → BookingDAO.createBookingTransactional()) الحجوزات الجديدة مباشرةً بحالة CONFIRMED. وتوجد دالة منفصلة أخرى في BookingDAO.createBooking() تُدرج سجلات بحالة PENDING، كما يحدد sql/schema.sql القيمة PENDING كقيمة افتراضية للعمود وضمن قيد CHECK، إلا أنه لم يُعثر على أي استدعاءات لـ createBooking() في ملفات Java التي تم تدقيقها. وتفحص دالة hasOverlappingBooking() الشرط status IN ('PENDING', 'CONFIRMED') لمنع التعارض مع أيٍ من الحالتين. أما المستدعون المباشرون مثل DbTest فيستدعون دوال BookingDAO خارج طبقة السوكِت والخدمة، ولذلك لا يمرون عبر قفل JVM في BookingService.
 
+هيكلة استثناءات الجلسة (InvalidSessionException): تم تعريف الكلاس InvalidSessionException ضمن src/main/java/com/labsystem/exceptions/InvalidSessionException.java كجزء من التسلسل الهرمي المنظّم للاستثناءات في المشروع، ليمثّل نقطة توسّع مخصّصة لإدارة الجلسات مستقبلاً
+
 قفل Java (ConcurrentHashMap + synchronized) ينسّق الخيوط داخل مثيل JVM واحد، بينما قفل قاعدة البيانات (SELECT … FOR UPDATE + المعاملة) يفرض قفل الصف والذرية في قاعدة البيانات؛ وهما آليتان منفصلتان وليستا آلية واحدة
 * تنبيه : هذا مجرد كلام على الورق وليس التطبيق النهائي. في الأسبوع الذي ننفذ فيه الحجز يجب أن نضمن أن الفحص والحجز محميان من الطلبات المتزامنة، وليس مجرد الاعتماد على ConcurrentHashMap فحسب.
