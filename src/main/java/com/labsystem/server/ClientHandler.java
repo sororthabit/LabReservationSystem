@@ -1,20 +1,26 @@
 package com.labsystem.server;
 
+import com.labsystem.exceptions.DoubleBookingException;
+import com.labsystem.exceptions.ResourceUnavailableException;
 import com.labsystem.protocol.Message;
-
+import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
-import java.io.IOException;
 import java.net.Socket;
+import java.time.LocalDateTime;
 import java.util.Map;
+
 
 public class ClientHandler implements Runnable {
 
-    private final Socket socket;
+  private final Socket socket;
+    private final BookingService bookingService;
 
-    public ClientHandler(Socket socket) {
+    public ClientHandler(Socket socket, BookingService bookingService) {
         this.socket = socket;
+        this.bookingService = bookingService;
     }
+    
 
     @Override
     public void run() {
@@ -29,12 +35,31 @@ public class ClientHandler implements Runnable {
             ObjectInputStream in =
                 new ObjectInputStream(socket.getInputStream());
 
-            Message request = (Message) in.readObject();
+           Message request = (Message) in.readObject();
 
             System.out.println("Received request: " + request.getType());
 
-            Message response =
-                new Message("ACK", Map.of("status", "received"));
+            Message response;
+
+            if ("BOOK_REQUEST".equals(request.getType())) {
+                try {
+                    String resourceId = request.getData().get("resourceId");
+                    int userId = Integer.parseInt(request.getData().get("userId"));
+                    LocalDateTime start = LocalDateTime.parse(request.getData().get("startTime"));
+                    LocalDateTime end = LocalDateTime.parse(request.getData().get("endTime"));
+
+                    int bookingId = bookingService.bookResource(resourceId, userId, start, end);
+
+                    response = new Message("BOOK_SUCCESS", Map.of("bookingId", String.valueOf(bookingId)));
+
+                } catch (DoubleBookingException | ResourceUnavailableException ex) {
+                    response = new Message("BOOK_FAILED", Map.of("reason", ex.getMessage()));
+                } catch (Exception ex) {
+                    response = new Message("BOOK_FAILED", Map.of("reason", "Server error: " + ex.getMessage()));
+                }
+            } else {
+                response = new Message("ACK", Map.of("status", "received"));
+            }
 
             out.writeObject(response);
             out.flush();
