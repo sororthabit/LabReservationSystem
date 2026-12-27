@@ -101,4 +101,27 @@ DoubleBookingException: الفترة المطلوبة تتداخل مع حجز C
 - **TestMultiClient.java**: يرسل رسائل TEST عامة لعدة عملاء، ويتحقق من أن السيرفر يقبل اتصالات TCP متزامنة ويرد ACK لكل عميل. هذا الاختبار **لا يختبر الحجز المزدوج**.
 - **TestConcurrentBooking.java**: يرسل BOOK_REQUEST من عميلين للمورد نفسه والفترة نفسها، ويتحقق من أن حجزاً واحداً فقط ينجح والآخر يُرفض بسبب التعارض.
 
+تخزين أقفال الموارد في JVM (BookingService)
+
+يستخدم BookingService خريطة ثابتة private static final ConcurrentHashMap<String, Object> resourceLocks لتخزين أقفال الموارد
+
+إنشاء القفل لكل مورد عند الحاجة (BookingService)
+
+تستدعي bookResource الدالة resourceLocks.computeIfAbsent(resourceId, id -> new Object()) لإنشاء قفل مستقل لكل resourceId عند الحاجة
+
+الحماية داخل JVM (BookingService)
+
+يحيط synchronized (lock) بتنفيذ bookingDAO.createBookingTransactional(...) لحماية عملية الحجز داخل عملية JVM نفسها
+
+قفل الصف داخل قاعدة البيانات (BookingDAO.java)
+
+تنفّذ createBookingTransactional العبارة SELECT status FROM lab_resources WHERE resource_id = ? FOR UPDATE لقفل صف المورد في lab_resources أثناء المعاملة (الأسطر 94–96)
+
+المعاملة وإدارة الحالة (BookingDAO.java)
+
+تعطل createBookingTransactional الإلزام التلقائي عبر connection.setAutoCommit(false) (السطر 92)، وتنفّذ connection.commit() عند النجاح (السطر 157)، وconnection.rollback() عند حدوث SQLException (السطر 161)، ثم تعيد oldAutoCommit في finally (السطر 164)
+
+الفصل بين طبقتي القفل
+
+قفل Java (ConcurrentHashMap + synchronized) ينسّق الخيوط داخل مثيل JVM واحد، بينما قفل قاعدة البيانات (SELECT … FOR UPDATE + المعاملة) يفرض قفل الصف والذرية في قاعدة البيانات؛ وهما آليتان منفصلتان وليستا آلية واحدة
 * تنبيه : هذا مجرد كلام على الورق وليس التطبيق النهائي. في الأسبوع الذي ننفذ فيه الحجز يجب أن نضمن أن الفحص والحجز محميان من الطلبات المتزامنة، وليس مجرد الاعتماد على ConcurrentHashMap فحسب.
