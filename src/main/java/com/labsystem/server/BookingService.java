@@ -8,8 +8,10 @@ import java.time.LocalDateTime;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class BookingService {
+    private static final ConcurrentHashMap<String, Object> resourceLocks =
+            new ConcurrentHashMap<>();
+
     private final BookingDAO bookingDAO;
-    private final ConcurrentHashMap<String, Object> resourceLocks = new ConcurrentHashMap<>();
 
     public BookingService(BookingDAO bookingDAO) {
         this.bookingDAO = bookingDAO;

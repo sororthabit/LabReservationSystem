@@ -1,5 +1,7 @@
 package com.labsystem.server;
 
+import com.labsystem.db.BookingDAO;
+import com.labsystem.db.DatabaseConnection;
 import com.labsystem.exceptions.DoubleBookingException;
 import com.labsystem.exceptions.ResourceUnavailableException;
 import com.labsystem.protocol.Message;
@@ -7,20 +9,18 @@ import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.net.Socket;
+import java.sql.Connection;
 import java.time.LocalDateTime;
 import java.util.Map;
 
 
 public class ClientHandler implements Runnable {
 
-  private final Socket socket;
-    private final BookingService bookingService;
+    private final Socket socket;
 
-    public ClientHandler(Socket socket, BookingService bookingService) {
+    public ClientHandler(Socket socket) {
         this.socket = socket;
-        this.bookingService = bookingService;
     }
-    
 
     @Override
     public void run() {
@@ -48,9 +48,17 @@ public class ClientHandler implements Runnable {
                     LocalDateTime start = LocalDateTime.parse(request.getData().get("startTime"));
                     LocalDateTime end = LocalDateTime.parse(request.getData().get("endTime"));
 
-                    int bookingId = bookingService.bookResource(resourceId, userId, start, end);
+                    try (Connection connection = DatabaseConnection.getConnection()) {
+                        BookingDAO bookingDAO = new BookingDAO(connection);
+                        BookingService bookingService = new BookingService(bookingDAO);
+                        int bookingId =
+                                bookingService.bookResource(resourceId, userId, start, end);
 
-                    response = new Message("BOOK_SUCCESS", Map.of("bookingId", String.valueOf(bookingId)));
+                        response = new Message(
+                                "BOOK_SUCCESS",
+                                Map.of("bookingId", String.valueOf(bookingId))
+                        );
+                    }
 
                 } catch (DoubleBookingException | ResourceUnavailableException ex) {
                     response = new Message("BOOK_FAILED", Map.of("reason", ex.getMessage()));
