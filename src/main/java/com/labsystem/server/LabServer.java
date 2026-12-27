@@ -8,7 +8,7 @@ public class LabServer {
 
     private static final int PORT = 5000;
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
 
         try (ServerSocket serverSocket = new ServerSocket(PORT)) {
 
@@ -21,7 +21,7 @@ public class LabServer {
                 System.out.println("New client connected");
 
                 Thread clientThread =
-                    new Thread(new ClientHandler(clientSocket));
+                        new Thread(new ClientHandler(clientSocket));
 
                 clientThread.start();
             }
