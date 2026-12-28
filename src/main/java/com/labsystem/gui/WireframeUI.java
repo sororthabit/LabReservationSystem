@@ -135,8 +135,7 @@ public class WireframeUI extends JFrame {
             if (reason == null) {
                 reason = response.getData().get("message");
             }
-            statusArea.setText("Booking failed: "
-                    + (reason != null ? reason : "No reason provided"));
+            statusArea.setText((reason != null ? reason : "No reason provided"));
         } else {
             statusArea.setText("Error: Unexpected server response: "
                     + response.getType());
