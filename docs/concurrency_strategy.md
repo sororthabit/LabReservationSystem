@@ -95,6 +95,37 @@ InvalidSessionException: الجلسة غير صالحة أو منتهية أو �
 ResourceUnavailableException: حالة الجهاز ليست AVAILABLE.
 
 DoubleBookingException: الفترة المطلوبة تتداخل مع حجز CONFIRMED للجهاز نفسه.
+--الاختبارات
+الفرق بين اختباري التزامن:
 
+- **TestMultiClient.java**: يرسل رسائل TEST عامة لعدة عملاء، ويتحقق من أن السيرفر يقبل اتصالات TCP متزامنة ويرد ACK لكل عميل. هذا الاختبار **لا يختبر الحجز المزدوج**.
+- **TestConcurrentBooking.java**: يرسل BOOK_REQUEST من عميلين للمورد نفسه والفترة نفسها، ويتحقق من أن حجزاً واحداً فقط ينجح والآخر يُرفض بسبب التعارض.
 
+تخزين أقفال الموارد في JVM (BookingService)
+
+يستخدم BookingService خريطة ثابتة private static final ConcurrentHashMap<String, Object> resourceLocks لتخزين أقفال الموارد
+
+إنشاء القفل لكل مورد عند الحاجة (BookingService)
+
+تستدعي bookResource الدالة resourceLocks.computeIfAbsent(resourceId, id -> new Object()) لإنشاء قفل مستقل لكل resourceId عند الحاجة
+
+الحماية داخل JVM (BookingService)
+
+يحيط synchronized (lock) بتنفيذ bookingDAO.createBookingTransactional(...) لحماية عملية الحجز داخل عملية JVM نفسها
+
+قفل الصف داخل قاعدة البيانات (BookingDAO.java)
+
+تنفّذ createBookingTransactional العبارة SELECT status FROM lab_resources WHERE resource_id = ? FOR UPDATE لقفل صف المورد في lab_resources أثناء المعاملة (الأسطر 94–96)
+
+المعاملة وإدارة الحالة (BookingDAO.java)
+
+تعطل createBookingTransactional الإلزام التلقائي عبر connection.setAutoCommit(false) (السطر 92)، وتنفّذ connection.commit() عند النجاح (السطر 157)، وconnection.rollback() عند حدوث SQLException (السطر 161)، ثم تعيد oldAutoCommit في finally (السطر 164)
+
+الفصل بين طبقتي القفل
+مراجعة حالة الحجز( PENDING مقابل CONFIRMED)
+يُدرج مسار الحجز الفعلي عبر السيرفر (LabServer → ClientHandler → BookingService.bookResource() → BookingDAO.createBookingTransactional()) الحجوزات الجديدة مباشرةً بحالة CONFIRMED. وتوجد دالة منفصلة أخرى في BookingDAO.createBooking() تُدرج سجلات بحالة PENDING، كما يحدد sql/schema.sql القيمة PENDING كقيمة افتراضية للعمود وضمن قيد CHECK، إلا أنه لم يُعثر على أي استدعاءات لـ createBooking() في ملفات Java التي تم تدقيقها. وتفحص دالة hasOverlappingBooking() الشرط status IN ('PENDING', 'CONFIRMED') لمنع التعارض مع أيٍ من الحالتين. أما المستدعون المباشرون مثل DbTest فيستدعون دوال BookingDAO خارج طبقة السوكِت والخدمة، ولذلك لا يمرون عبر قفل JVM في BookingService.
+
+هيكلة استثناءات الجلسة (InvalidSessionException): تم تعريف الكلاس InvalidSessionException ضمن src/main/java/com/labsystem/exceptions/InvalidSessionException.java كجزء من التسلسل الهرمي المنظّم للاستثناءات في المشروع، ليمثّل نقطة توسّع مخصّصة لإدارة الجلسات مستقبلاً
+
+قفل Java (ConcurrentHashMap + synchronized) ينسّق الخيوط داخل مثيل JVM واحد، بينما قفل قاعدة البيانات (SELECT … FOR UPDATE + المعاملة) يفرض قفل الصف والذرية في قاعدة البيانات؛ وهما آليتان منفصلتان وليستا آلية واحدة
 * تنبيه : هذا مجرد كلام على الورق وليس التطبيق النهائي. في الأسبوع الذي ننفذ فيه الحجز يجب أن نضمن أن الفحص والحجز محميان من الطلبات المتزامنة، وليس مجرد الاعتماد على ConcurrentHashMap فحسب.
