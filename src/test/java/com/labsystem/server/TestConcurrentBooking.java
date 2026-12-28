@@ -9,14 +9,11 @@ import java.util.concurrent.CountDownLatch;
 
 public class TestConcurrentBooking {
 
-    private static final CountDownLatch ready =
-            new CountDownLatch(2);
+   private static final CountDownLatch ready = new CountDownLatch(5);
 
-    private static final CountDownLatch start =
-            new CountDownLatch(1);
+   private static final CountDownLatch start = new CountDownLatch(1);
 
-    private static final CountDownLatch done =
-            new CountDownLatch(2);
+   private static final CountDownLatch done = new CountDownLatch(5);
 
     private static void sendBookingRequest(int clientNumber) {
 
@@ -35,7 +32,7 @@ public class TestConcurrentBooking {
             ready.countDown();
             signaled = true;
 
-            // انتظار حتى يبدأ العميلان معاً
+           
             start.await();
 
             Message request = new Message(
@@ -43,8 +40,8 @@ public class TestConcurrentBooking {
                     Map.of(
                             "resourceId", "WS-001",
                             "userId", "1",
-                            "startTime", "2027-01-10T10:00:00",
-                            "endTime", "2027-01-10T11:00:00"
+                            "startTime", "2027-01-05T10:00:00",
+                            "endTime", "2027-01-06T11:00:00"
                     )
             );
 
@@ -84,13 +81,14 @@ public class TestConcurrentBooking {
 
     public static void main(String[] args) throws InterruptedException {
 
-        new Thread(() -> sendBookingRequest(1)).start();
-
-        new Thread(() -> sendBookingRequest(2)).start();
+       for (int i = 1; i <= 5; i++) {
+    final int clientNumber = i;
+    new Thread(() -> sendBookingRequest(clientNumber)).start();
+        }
 
         ready.await();
 
-        System.out.println("Both clients are ready.");
+        System.out.println("clients are ready.");
 
         start.countDown();
 
