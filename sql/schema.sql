@@ -61,12 +61,3 @@ CREATE TABLE audit_logs (
 
 -- Sample records for testing
 
-INSERT INTO lab_resources
-(resource_id, name, type, status, location)
-VALUES
-('WS-001', 'Dell Workstation 1', 'WORKSTATION', 'AVAILABLE', 'Lab A'),
-('HK-001', 'Arduino Kit 1', 'HARDWARE_KIT', 'AVAILABLE', 'Lab B');
-
-INSERT INTO lab_users (name, email, role)
-VALUES
-('Test User', 'test@example.com', 'STUDENT');
