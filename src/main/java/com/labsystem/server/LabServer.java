@@ -1,5 +1,6 @@
 package com.labsystem.server;
 
+import com.labsystem.util.AppLogger;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -8,17 +9,22 @@ public class LabServer {
 
     private static final int PORT = 5000;
 
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) {
+
+        AppLogger.info("Starting Lab Reservation Server...");
 
         try (ServerSocket serverSocket = new ServerSocket(PORT)) {
 
-            System.out.println("Server started on port " + PORT);
+            AppLogger.info("Server started successfully on port " + PORT);
 
             while (true) {
 
                 Socket clientSocket = serverSocket.accept();
 
-                System.out.println("New client connected");
+                AppLogger.info(
+                        "New client connected: " +
+                        clientSocket.getInetAddress()
+                );
 
                 Thread clientThread =
                         new Thread(new ClientHandler(clientSocket));
@@ -27,7 +33,12 @@ public class LabServer {
             }
 
         } catch (IOException e) {
-            System.out.println("Server error: " + e.getMessage());
+
+            AppLogger.error("Server error", e);
+
+        } finally {
+
+            AppLogger.info("Server has been stopped.");
         }
     }
 }
