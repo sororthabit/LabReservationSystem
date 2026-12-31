@@ -1,0 +1,101 @@
+ديسمبر 30, 2026 2:37:29 م com.labsystem.util.AppLogger info
+INFO: Starting Lab Reservation Server...
+ديسمبر 30, 2026 2:37:29 م com.labsystem.util.AppLogger info
+INFO: Server started successfully on port 5000
+ديسمبر 30, 2026 2:40:59 م com.labsystem.util.AppLogger info
+INFO: New client connected: /127.0.0.1
+ديسمبر 30, 2026 2:40:59 م com.labsystem.util.AppLogger warning
+WARNING: Invalid session request: sessionId is missing or empty
+ديسمبر 31, 2026 4:27:44 م com.labsystem.util.AppLogger info
+INFO: Starting Lab Reservation Server...
+ديسمبر 31, 2026 4:27:44 م com.labsystem.util.AppLogger info
+INFO: Server started successfully on port 5000
+ديسمبر 31, 2026 4:28:43 م com.labsystem.util.AppLogger info
+INFO: New client connected: /127.0.0.1
+ديسمبر 31, 2026 4:28:43 م com.labsystem.util.AppLogger info
+INFO: New client connected: /127.0.0.1
+ديسمبر 31, 2026 4:28:43 م com.labsystem.util.AppLogger info
+INFO: New client connected: /127.0.0.1
+ديسمبر 31, 2026 4:28:43 م com.labsystem.util.AppLogger info
+INFO: New client connected: /127.0.0.1
+ديسمبر 31, 2026 4:28:43 م com.labsystem.util.AppLogger info
+INFO: New client connected: /127.0.0.1
+ديسمبر 31, 2026 4:28:44 م com.labsystem.util.AppLogger info
+INFO: Received request: BOOK_REQUEST
+ديسمبر 31, 2026 4:28:44 م com.labsystem.util.AppLogger info
+INFO: Received request: BOOK_REQUEST
+ديسمبر 31, 2026 4:28:44 م com.labsystem.util.AppLogger info
+INFO: Received request: BOOK_REQUEST
+ديسمبر 31, 2026 4:28:44 م com.labsystem.util.AppLogger info
+INFO: Received request: BOOK_REQUEST
+ديسمبر 31, 2026 4:28:44 م com.labsystem.util.AppLogger info
+INFO: Received request: BOOK_REQUEST
+ديسمبر 31, 2026 4:28:44 م com.labsystem.util.AppLogger error
+SEVERE: Booking processing error
+java.lang.IllegalStateException: Missing DB_URL or DB_USER environment variables.
+	at com.labsystem.db.DatabaseConnection.getConnection(DatabaseConnection.java:15)
+	at com.labsystem.server.ClientHandler.run(ClientHandler.java:86)
+	at java.base/java.lang.Thread.run(Thread.java:1583)
+
+ديسمبر 31, 2026 4:28:44 م com.labsystem.util.AppLogger error
+SEVERE: Booking processing error
+java.lang.IllegalStateException: Missing DB_URL or DB_USER environment variables.
+	at com.labsystem.db.DatabaseConnection.getConnection(DatabaseConnection.java:15)
+	at com.labsystem.server.ClientHandler.run(ClientHandler.java:86)
+	at java.base/java.lang.Thread.run(Thread.java:1583)
+
+ديسمبر 31, 2026 4:28:44 م com.labsystem.util.AppLogger error
+SEVERE: Booking processing error
+java.lang.IllegalStateException: Missing DB_URL or DB_USER environment variables.
+	at com.labsystem.db.DatabaseConnection.getConnection(DatabaseConnection.java:15)
+	at com.labsystem.server.ClientHandler.run(ClientHandler.java:86)
+	at java.base/java.lang.Thread.run(Thread.java:1583)
+
+ديسمبر 31, 2026 4:28:44 م com.labsystem.util.AppLogger error
+SEVERE: Booking processing error
+java.lang.IllegalStateException: Missing DB_URL or DB_USER environment variables.
+	at com.labsystem.db.DatabaseConnection.getConnection(DatabaseConnection.java:15)
+	at com.labsystem.server.ClientHandler.run(ClientHandler.java:86)
+	at java.base/java.lang.Thread.run(Thread.java:1583)
+
+ديسمبر 31, 2026 4:28:44 م com.labsystem.util.AppLogger error
+SEVERE: Booking processing error
+java.lang.IllegalStateException: Missing DB_URL or DB_USER environment variables.
+	at com.labsystem.db.DatabaseConnection.getConnection(DatabaseConnection.java:15)
+	at com.labsystem.server.ClientHandler.run(ClientHandler.java:86)
+	at java.base/java.lang.Thread.run(Thread.java:1583)
+
+ديسمبر 31, 2026 4:37:25 م com.labsystem.util.AppLogger info
+INFO: Starting Lab Reservation Server...
+ديسمبر 31, 2026 4:37:25 م com.labsystem.util.AppLogger info
+INFO: Server started successfully on port 5000
+ديسمبر 31, 2026 4:38:22 م com.labsystem.util.AppLogger info
+INFO: New client connected: /127.0.0.1
+ديسمبر 31, 2026 4:38:22 م com.labsystem.util.AppLogger info
+INFO: New client connected: /127.0.0.1
+ديسمبر 31, 2026 4:38:22 م com.labsystem.util.AppLogger info
+INFO: New client connected: /127.0.0.1
+ديسمبر 31, 2026 4:38:22 م com.labsystem.util.AppLogger info
+INFO: New client connected: /127.0.0.1
+ديسمبر 31, 2026 4:38:22 م com.labsystem.util.AppLogger info
+INFO: New client connected: /127.0.0.1
+ديسمبر 31, 2026 4:38:22 م com.labsystem.util.AppLogger info
+INFO: Received request: BOOK_REQUEST
+ديسمبر 31, 2026 4:38:22 م com.labsystem.util.AppLogger info
+INFO: Received request: BOOK_REQUEST
+ديسمبر 31, 2026 4:38:22 م com.labsystem.util.AppLogger info
+INFO: Received request: BOOK_REQUEST
+ديسمبر 31, 2026 4:38:22 م com.labsystem.util.AppLogger info
+INFO: Received request: BOOK_REQUEST
+ديسمبر 31, 2026 4:38:22 م com.labsystem.util.AppLogger info
+INFO: Received request: BOOK_REQUEST
+ديسمبر 31, 2026 4:38:25 م com.labsystem.util.AppLogger info
+INFO: Booking successful. Booking ID: 5
+ديسمبر 31, 2026 4:38:25 م com.labsystem.util.AppLogger warning
+WARNING: Booking rejected: Booking rejected: this resource is already booked during the selected time.
+ديسمبر 31, 2026 4:38:25 م com.labsystem.util.AppLogger warning
+WARNING: Booking rejected: Booking rejected: this resource is already booked during the selected time.
+ديسمبر 31, 2026 4:38:25 م com.labsystem.util.AppLogger warning
+WARNING: Booking rejected: Booking rejected: this resource is already booked during the selected time.
+ديسمبر 31, 2026 4:38:25 م com.labsystem.util.AppLogger warning
+WARNING: Booking rejected: Booking rejected: this resource is already booked during the selected time.

@@ -88,13 +88,14 @@ public class WireframeUI extends JFrame {
                     + "Example: 2027-01-10T10:00:00");
             return;
         }
+Map<String, String> data = new HashMap<>();
+data.put("sessionId", "demo-session");
+data.put("resourceId", resourceId);
+data.put("userId", userId);
+data.put("startTime", startTime);
+data.put("endTime", endTime);
 
-        Map<String, String> data = new HashMap<>();
-        data.put("resourceId", resourceId);
-        data.put("userId", userId);
-        data.put("startTime", startTime);
-        data.put("endTime", endTime);
-        Message request = new Message("BOOK_REQUEST", data);
+Message request = new Message("BOOK_REQUEST", data);
 
         bookButton.setEnabled(false);
         statusArea.setText("Booking in progress...");

@@ -37,12 +37,13 @@ public class TestConcurrentBooking {
 
             Message request = new Message(
                     "BOOK_REQUEST",
-                    Map.of(
-                            "resourceId", "WS-001",
-                            "userId", "1",
-                            "startTime", "2027-01-05T10:00:00",
-                            "endTime", "2027-01-06T11:00:00"
-                    )
+                  Map.of(
+        "sessionId", "demo-session",
+        "resourceId", "WS-001",
+        "userId", "1",
+        "startTime", "2027-01-05T10:00:00",
+        "endTime", "2027-01-06T11:00:00"
+)
             );
 
             out.writeObject(request);
