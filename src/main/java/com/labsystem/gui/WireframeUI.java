@@ -116,8 +116,7 @@ Message request = new Message("BOOK_REQUEST", data);
                     statusArea.setText("Error: Request interrupted");
                 } catch (ExecutionException e) {
                     e.printStackTrace(); // التفاصيل في Terminal فقط
-                    statusArea.setText("Connection error: could not communicate "
-                            + "with the server. Please try again.");
+                                    statusArea.setText("Unable to connect to the server.");
                 } finally {
                     bookButton.setEnabled(true);
                     JOptionPane.showMessageDialog(WireframeUI.this, statusArea.getText());
@@ -126,21 +125,36 @@ Message request = new Message("BOOK_REQUEST", data);
         }.execute();
     }
 
-    private void showResponse(Message response) {
+        private void showResponse(Message response) {
         if ("BOOK_SUCCESS".equals(response.getType())) {
-            statusArea.setText("Booking successful. Booking ID: "
+            statusArea.setText("Booking successful!\nBooking ID: "
                     + response.getData().get("bookingId"));
         } else if ("BOOK_FAILED".equals(response.getType())) {
-            // المهمة تطلب "reason"، و"message" احتياط للنسخة السابقة
-            String reason = response.getData().get("reason");
-            if (reason == null) {
-                reason = response.getData().get("message");
-            }
-            statusArea.setText((reason != null ? reason : "No reason provided"));
+            statusArea.setText(friendlyMessage(response.getData().get("reason")));
         } else {
-            statusArea.setText("Error: Unexpected server response: "
-                    + response.getType());
+            statusArea.setText("Unexpected response from the server.");
         }
+    }
+
+    // تحويل سبب الرفض القادم من السيرفر إلى رسالة مفهومة
+    private String friendlyMessage(String reason) {
+        if (reason == null) {
+            return "Booking failed. Please try again.";
+        }
+        if (reason.contains("Invalid session")) {
+            return "Invalid session. Please try again.";
+        }
+        if (reason.contains("already booked")) {
+            return "This resource is already booked for the selected time.";
+        }
+        if (reason.contains("not available")) {
+            return "This resource is currently unavailable.";
+        }
+        if (reason.contains("does not exist")) {
+            return "Resource not found. Please check the Resource ID.";
+        }
+        System.err.println("Server reason: " + reason); // التفاصيل في Terminal فقط
+        return "Booking failed. Please try again.";
     }
 
     public static void main(String[] args) {

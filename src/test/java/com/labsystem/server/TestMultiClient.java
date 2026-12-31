@@ -11,7 +11,8 @@ public class TestMultiClient {
     private static void connectClient(int clientNumber) {
 
         try (Socket socket = new Socket("localhost", 5000)) {
-ObjectOutputStream out =
+
+            ObjectOutputStream out =
                 new ObjectOutputStream(socket.getOutputStream());
 
             out.flush();
@@ -21,7 +22,10 @@ ObjectOutputStream out =
 
             Message request = new Message(
                 "TEST",
-                Map.of("clientId", String.valueOf(clientNumber))
+                Map.of(
+                    "sessionId", "demo-session",
+                    "clientId", String.valueOf(clientNumber)
+                )
             );
 
             out.writeObject(request);
@@ -33,6 +37,14 @@ ObjectOutputStream out =
                 "Client " + clientNumber +
                 " received: " + response.getType()
             );
+
+            if (response.getData() != null
+                    && response.getData().containsKey("reason")) {
+                System.out.println(
+                    "Client " + clientNumber +
+                    " reason: " + response.getData().get("reason")
+                );
+            }
 
         } catch (Exception e) {
 

@@ -6,14 +6,31 @@ import java.io.*;
 import java.net.Socket;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class TestConcurrentBooking {
 
-   private static final CountDownLatch ready = new CountDownLatch(5);
+    //Settings
+    private static final int CLIENT_COUNT = 5;
+    private static final String RESOURCE_ID = "WS-001";
+    private static final String DEFAULT_DAY = "2027-03-01";
+    private static final String SESSION_ID = "demo-session";
+    private static String startTime;
+    private static String endTime;
+    
 
-   private static final CountDownLatch start = new CountDownLatch(1);
+    private static final CountDownLatch ready =
+            new CountDownLatch(CLIENT_COUNT);
 
-   private static final CountDownLatch done = new CountDownLatch(5);
+    private static final CountDownLatch start =
+            new CountDownLatch(1);
+
+    private static final CountDownLatch done =
+            new CountDownLatch(CLIENT_COUNT);
+
+    private static final AtomicInteger successCount = new AtomicInteger();
+    private static final AtomicInteger failedCount = new AtomicInteger();
+    private static final AtomicInteger otherCount = new AtomicInteger();
 
     private static void sendBookingRequest(int clientNumber) {
 
@@ -32,7 +49,7 @@ public class TestConcurrentBooking {
             ready.countDown();
             signaled = true;
 
-           
+            // انتظار حتى يبدأ كل العملاء معاً
             start.await();
 
             Message request = new Message(
@@ -56,6 +73,14 @@ public class TestConcurrentBooking {
                     " received: " + response.getType()
             );
 
+            if ("BOOK_SUCCESS".equals(response.getType())) {
+                successCount.incrementAndGet();
+            } else if ("BOOK_FAILED".equals(response.getType())) {
+                failedCount.incrementAndGet();
+            } else {
+                otherCount.incrementAndGet();
+            }
+
             if (response.getData().containsKey("reason")) {
                 System.out.println(
                         "Reason: " +
@@ -64,6 +89,8 @@ public class TestConcurrentBooking {
             }
 
         } catch (Exception e) {
+
+            otherCount.incrementAndGet();
 
             System.out.println(
                     "Client " + clientNumber +
@@ -82,14 +109,22 @@ public class TestConcurrentBooking {
 
     public static void main(String[] args) throws InterruptedException {
 
-       for (int i = 1; i <= 5; i++) {
-    final int clientNumber = i;
-    new Thread(() -> sendBookingRequest(clientNumber)).start();
+      
+        String day = args.length > 0 ? args[0] : DEFAULT_DAY;
+        java.time.LocalDate.parse(day);
+        startTime = day + "T10:00:00";
+        endTime = day + "T11:00:00";
+
+        System.out.println("Slot: " + RESOURCE_ID + " " + startTime + " -> " + endTime);
+
+        for (int i = 1; i <= CLIENT_COUNT; i++) {
+            final int clientNumber = i;
+            new Thread(() -> sendBookingRequest(clientNumber)).start();
         }
 
         ready.await();
 
-        System.out.println("clients are ready.");
+        System.out.println("All " + CLIENT_COUNT + " clients are ready.");
 
         start.countDown();
 
