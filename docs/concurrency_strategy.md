@@ -1,146 +1,151 @@
-هذا التوثيق يصف التنفيذ الفعلي في الكود الحالي، وليس تصميماً نظرياً مبدئياً. كل نقطة هنا مطابقة لما هو موجود فعلاً بالملفات.
-المشكلة
-من الوارد أن يحاول شخصان حجز نفس الجهاز (Workstation أو HardwareKit) في نفس الفترة الزمنية بنفس اللحظة. لو البرنامج نفّذ هذا على خطوتين منفصلتين (أولاً يرى هل الموعد متاح، ثم يحفظ الحجز)، يصير Race Condition:
-1. الشخص (أ) يرى أن الموعد متاح.
-2. الشخص (ب) يرى نفس الموعد متاحاً لأن (أ) لم يحفظ حجزه بعد.
-3. الشخص (أ) يحفظ حجزه.
-4. الشخص (ب) يحفظ حجزه.
-النتيجة: الجهاز يصبح محجوزاً مرتين بنفس الوقت. لمنع هذا صُمم DoubleBookingException.
-لماذا ConcurrentHashMap وحدها لا تكفي
-ConcurrentHashMap آمنة من ناحية الـ Threads في عمليات مثل get/put المنفردة، لكنها لا تجعل عمليتين متتاليتين (فحص التداخل ثم الحفظ) تعملان كخطوة واحدة (Atomic). لازم الفحص والحفظ يكونا محميين معاً بقفل واحد.
-الحماية الفعلية — طبقتان
-الطبقة 1: قفل Java لكل مورد (BookingService.java)
-Java
+<div dir="rtl">
+**المشروع:** University Lab & Equipment Reservation System (T01)
 
-private static final ConcurrentHashMap<String, Object> resourceLocks =
-        new ConcurrentHashMap<>();
- هذا الحقل static بشكل إلزامي. بما إن كائن BookingService يُنشأ من جديد مع كل طلب حجز (داخل ClientHandler.run())، فلو كان resourceLocks غير static، كل طلب كان يحصل على خريطة أقفال خاصة فيه لحاله، والحماية تنهار بالكامل بدون أي خطأ ظاهر. بما إنه static، كل الطلبات على مستوى السيرفر كامل تتشارك نفس خريطة الأقفال.
-القفل نفسه لكل مورد لحاله (computeIfAbsent)، يعني حجز WS-001 وHK-001 بنفس اللحظة لا يعطّلان بعض — بس حجزين لنفس WS-001 ينتظر أحدهما الآخر.
-الطبقة 2: قفل صف بقاعدة البيانات (BookingDAO.createBookingTransactional)
-داخل Transaction واحدة (autoCommit=false):
-SQL
+يتيح نظام حجز المعامل والمعدات لعدة عملاء إرسال طلبات الحجز إلى السيرفر في الوقت نفسه، إذ يعالج السيرفر كل اتصال في Thread مستقل. ويؤدي ذلك إلى خطر **الحجز المزدوج**، وهو أن يقبل النظام حجزين متعارضين للمورد نفسه في الفترة الزمنية نفسها. تشرح هذه الوثيقة كيف يمنع التنفيذ الحالي هذه المشكلة بطبقتين متكاملتين: قفل في Java لكل مورد داخل `BookingService`، وقفل صف المورد داخل Transaction في قاعدة البيانات عبر `BookingDAO`، كما تبيّن دور `ConcurrentHashMap` والاستثناءات المخصصة وحدود هذا التصميم.
 
-SELECT status FROM lab_resources WHERE resource_id = ? FOR UPDATE
-هذا يقفل صف المورد بقاعدة البيانات نفسها طول مدة الـ Transaction. حتى لو افترضنا خطأ مستقبلي بقفل الـ Java (مثلاً سيرفر ثاني يشتغل بالتوازي)، قاعدة البيانات نفسها ترفض أي تضارب.
-الفحص والحفظ معاً داخل نفس الـ Transaction:
-1. فحص حالة المورد (AVAILABLE؟) → غير ذلك: ResourceUnavailableException.
-2. فحص التداخل الزمني (hasOverlappingBooking) → لو فيه تداخل: DoubleBookingException.
-3. إدراج الحجز بحالة CONFIRMED مباشرة.
-4. commit() لو نجح كل شي، rollback() لو صار أي خطأ.
-ملاحظة مهمة: رغم أن hasOverlappingBooking يفحص الحالات PENDING وCONFIRMED معاً (دفاعياً)، المسار الفعلي الحالي لا يُنشئ أبداً حجز بحالة PENDING — كل حجز ناجح يُسجَّل CONFIRMED مباشرة من البداية. حالة PENDING محجوزة لاستخدام مستقبلي محتمل (مثلاً موافقة مشرف قبل التأكيد)، وغير مفعّلة بهذا الإصدار.
-متى تتداخل المواعيد
-تتداخل فترتان زمنيتان عندما: تبدأ الفترة الجديدة قبل انتهاء القديمة، وتنتهي بعد بداية القديمة. التقاء الفترتين عند الطرف بالضبط (وحدة تنتهي والثانية تبدأ بنفس اللحظة) مسموح وليس تداخلاً. فقط حجوزات CONFIRMED تمنع حجزاً جديداً؛ CANCELLED وCOMPLETED لا تمنعانه.
-التحقق من الجلسة (InvalidSessionException)
-كل Message من نوع BOOK_REQUEST لازم يحمل حقل sessionId غير فاضي بالـ data (ClientHandler.java). غيابه يرمي InvalidSessionException فوراً قبل أي فحص للمورد أو الوقت. هذا تحقق شكلي بسيط (مو Login حقيقي ولا إدارة هويات)، هدفه الوحيد تفعيل الاستثناء الثالث المطلوب من الدكتورة ضمن سيناريو فعلي، بدون إضافة تعقيد مصادقة خارج نطاق المشروع.
-ملخص الاستثناءات الثلاثة (الاستخدام الفعلي)
-الاستثناء	يُرمى متى	من أين
-InvalidSessionException	sessionId مفقود أو فاضي بالطلب	ClientHandler.java
-ResourceUnavailableException	حالة المورد ليست AVAILABLE (مثلاً OUT_OF_SERVICE)	BookingDAO → BookingService
-DoubleBookingException	الفترة المطلوبة تتداخل مع حجز CONFIRMED لنفس المورد	BookingDAO → BookingService
+## 1. مشكلة التزامن (Race Condition)
 
-كيف اختبرناها فعلياً
-الاختبار	وش يثبت
-TestMultiClient.java	السيرفر يقبل اتصالات TCP متعددة بالتزامن (لا يختبر الحجز إطلاقاً)
-TestConcurrentBooking.java	عميلان يحاولان حجز نفس المورد بنفس اللحظة بالضبط (عبر CountDownLatch) → وحد ينجح فقط
-TestLoadDeadlock.java	20 عميل، موزعين على موردين مختلفين، بنفس اللحظة → كل الطلبات تنتهي خلال مهلة محددة بدون أي عميل "معلّق" (إثبات عدم وجود Deadlock)
-DbTest.java	اختبار منطق DAO مباشرة (بدون شبكة): حجز، اكتشاف تداخل، قبول حجز متتالٍ غير متداخل، رفض حجز مكرر
+قد يحاول عميلان حجز المورد نفسه (`Workstation` أو `HardwareKit`) في الفترة الزمنية نفسها في اللحظة نفسها. فلو نُفِّذت العملية في خطوتين منفصلتين، الأولى فحص توفّر الفترة والثانية حفظ الحجز، لأمكن أن تحدث الحالة الآتية:
 
-نتائج التشغيل الفعلية (تواريخ وأرقام الحجوزات) موثقة في docs/test_results.md.
-نتائج الاختبارات
-جميع الاختبارات أدناه نُفِّذت بتاريخ 2026-12-28 على السيرفر الفعلي (LabServer) المتصل بقاعدة البيانات lab_reservation_system على نسخة Laragon المحلية للقاعدة، وتم التحقق قبل كل اختبار من خلو الفترة المستخدمة بالاستعلام عن time_slot_bookings.
-1. اختبار عميلين على المورد والفترة نفسها
-• تاريخ التنفيذ: 2026-12-28
-• المورد والفترة: WS-001، من 2027-01-10 10:00:00 إلى 2027-01-10 11:00:00 (booking_id = 1)
-• الأمر المستخدم: java -cp out com.labsystem.server.TestConcurrentBooking
-• النتيجة الفعلية:
-Plaintext
-Both clients are ready.
-Client 2 received: BOOK_FAILED
-Client 1 received: BOOK_SUCCESS
-Reason: Booking rejected: this resource is already booked during the selected time.
-Concurrent booking test finished.
-• ما الذي يثبته: عند وصول طلبي حجز متزامنين لنفس المورد ونفس الفترة، نجح حجز واحد فقط ورُفض الآخر بسبب التعارض.
-2. اختبار خمسة عملاء على المورد والفترة نفسها
-• تاريخ التنفيذ: 2026-12-28
-• المورد والفترتان: WS-001؛ نُفّذ الاختبار على فترتين فارغتين: من 2027-01-07 10:00:00 إلى 2027-01-08 11:00:00 (booking_id = 2)، ومن 2027-01-05 10:00:00 إلى 2027-01-06 11:00:00 (booking_id = 4).
-• الأمر المستخدم: java -cp out com.labsystem.server.TestConcurrentBooking
-• النتيجة الفعلية:
-Plaintext
+1. العميل (أ) يفحص الفترة فيجدها متاحة.
+2. العميل (ب) يفحص الفترة نفسها فيجدها متاحة أيضاً، لأن (أ) لم يحفظ حجزه بعد.
+3. العميل (أ) يحفظ حجزه.
+4. العميل (ب) يحفظ حجزه.
 
-Both clients are ready.
-Client 5 received: BOOK_FAILED
-Client 1 received: BOOK_SUCCESS
-Reason: Booking rejected: this resource is already booked during the selected time.
-Client 2 received: BOOK_FAILED
-Reason: Booking rejected: this resource is already booked during the selected time.
-Client 3 received: BOOK_FAILED
-Reason: Booking rejected: this resource is already booked during the selected time.
-Client 4 received: BOOK_FAILED
-Reason: Booking rejected: this resource is already booked during the selected time.
-Concurrent booking test finished.
-• ما الذي يثبته: مع خمسة عملاء متزامنين على المورد والفترة نفسها، نجح حجز واحد فقط ورُفضت أربعة طلبات بسبب التعارض، مع بقاء حجز CONFIRMED واحد فقط لكل فترة في قاعدة البيانات.
-3. اختبار موردين مختلفين في الوقت نفسه
-• تاريخ التنفيذ: 2026-12-28
-• الموردان والفترة: WS-001 وHK-001، من 2027-01-13 10:00:00 إلى 2027-01-13 11:00:00 (booking_id = 5 و6)
-• الأمر المستخدم: java -cp out com.labsystem.server.TestDifferentResources
-• النتيجة الفعلية:
-Plaintext
+والنتيجة أن المورد يصبح محجوزاً مرتين في الفترة نفسها. ولذلك يجب أن يكون **فحص التداخل وحفظ الحجز عملية واحدة غير قابلة للتجزئة بالنسبة للمورد نفسه**.
 
-All 2 clients are ready.
-Client 1 (WS-001) received: BOOK_SUCCESS
-Client 2 (HK-001) received: BOOK_SUCCESS
-Different resources test finished.
-Summary: BOOK_SUCCESS=2, other/failed=0
-Expected: BOOK_SUCCESS=2, other/failed=0
-• ما الذي يثبته: نجاح الحجزين المتزامنين لموردين مختلفين يؤكد أن عزل الأقفال يعمل على مستوى كل مورد دون حجب بقية الموارد.
-4. اختبار المورد غير المتاح (OUT_OF_SERVICE)
-• تاريخ التنفيذ: 2026-12-28
-• المورد والفترة: HK-001، من 2027-01-15 10:00:00 إلى 2027-01-15 11:00:00
-• الحالة الأصلية للمورد قبل الاختبار: AVAILABLE
-• تغيير الحالة مؤقتاً: UPDATE lab_resources SET status = "OUT_OF_SERVICE" WHERE resource_id = "HK-001";
-• الأمر المستخدم: java -cp out com.labsystem.server.TestService
-• النتيجة الفعلية:
-Plaintext
+## 2. دور ConcurrentHashMap ولماذا لا تكفي وحدها
 
-All 1 clients are ready.
-Client 1 (HK-001) received: BOOK_FAILED
-Reason: Resource is not available. Status: OUT_OF_SERVICE
-• الحالة بعد الاختبار: أُعيدت حالة HK-001 إلى AVAILABLE وتم التحقق منها عبر SELECT.
-• ما الذي يثبته: رفض الحجز على مورد خارج الخدمة برسالة واضحة مع عدم إنشاء أي سجل حجز له.
-5. التحقق من قاعدة البيانات بعد الاختبارات
-• تاريخ التنفيذ: 2026-12-28
-• الاستعلام المستخدم: SELECT * FROM time_slot_bookings;
-• النتيجة الفعلية:
-Plaintext
+- المجموعة المستخدمة في آلية الحماية هي `ConcurrentHashMap<String, Object> resourceLocks` في `BookingService`، وتخزّن كائن قفل واحداً لكل `resourceId`.
+- الدالة `computeIfAbsent` تنشئ كائن القفل عند أول طلب لمورد ما، وتعيد الكائن نفسه في الطلبات اللاحقة لذلك المورد.
+- الحقل مُعرَّف `static`، وهذا ضروري لأن `ClientHandler` ينشئ كائن `BookingService` جديداً مع كل طلب حجز. فلو لم يكن الحقل `static` لحصل كل طلب على خريطة أقفال خاصة به ولا يشاركه فيها أحد، فلا يحمي القفل شيئاً.
+- `ConcurrentHashMap` آمنة عند استخدامها من عدة Threads في عملياتها المفردة مثل `get` و`put`، لكنها **لا تجعل التتابع "فحص ثم حفظ" عملية واحدة**. لذلك فهي وحدها لا تمنع الحجز المزدوج. دورها هنا هو إتاحة قفل مشترك لكل مورد بصورة آمنة، أما المنع الفعلي للتعارض فيتحقق بـ `synchronized` وبـ Transaction قاعدة البيانات (القسم 4).
 
-booking_id | resource_id | user_id | start_time          | end_time            | status
-1          | WS-001      | 1       | 2027-01-10 10:00:00 | 2027-01-10 11:00:00 | CONFIRMED
-2          | WS-001      | 1       | 2027-01-07 10:00:00 | 2027-01-08 11:00:00 | CONFIRMED
-4          | WS-001      | 1       | 2027-01-05 10:00:00 | 2027-01-06 11:00:00 | CONFIRMED
-5          | WS-001      | 1       | 2027-01-13 10:00:00 | 2027-01-13 11:00:00 | CONFIRMED
-6          | HK-001      | 1       | 2027-01-13 10:00:00 | 2027-01-13 11:00:00 | CONFIRMED
-11         | WS-001      | 1       | (فترة اختبار الواجهة) | (فترة اختبار الواجهة) | CONFIRMED
-• ما الذي يثبته: سلامة القيود الزمنية وعدم وجود أي حجوزات متداخلة أو سجلات PENDING عالقة.
-6. اختبار التكامل من واجهة المستخدم
-• تاريخ التنفيذ: 2026-12-28
-• الواجهة المستخدمة: WireframeUI
-• السيرفر: LabServer على نسخة Laragon المحلية لقاعدة البيانات lab_reservation_system
-• المورد: WS-001
-• الحجز الناجح: تم الحفظ في قاعدة البيانات؛ رسالة الواجهة: Booking successful. Booking ID: 11
-• الحجز المتعارض (التفاصيل نفسها): رسالة الواجهة: Booking failed: Booking rejected: this resource is already booked during the selected time.
-• تجمّد الواجهة أثناء الاتصال: لا، استجابة سلسة دون تجمّد.
-• ما الذي يثبته: تكامل الواجهة مع السيرفر وقاعدة البيانات في حالتي النجاح والرفض بسبب التعارض.
-7. اختبار تعدد العملاء عبر TCP (TestMultiClient)
-• تاريخ التنفيذ: 2026-12-28
-• السيرفر: LabServer
-• النتيجة الفعلية:
-Plaintext
+## 3. مسار معالجة طلب الحجز
 
-Client 1 received: ACK
-Client 2 received: ACK
-Client 3 received: ACK
-• ما الذي يثبته: قدرة السيرفر على قبول اتصالات TCP متزامنة والرد بـ ACK لكل عميل.
-8. ترجمة ملفات Java
-• تاريخ التنفيذ: 2026-12-28
-• الأمر المستخدم: javac -encoding UTF-8 -d out -sourcepath src/main/java src/main/java/com/labsystem/server/LabServer.java <ملف الاختبار>
-• النتيجة الفعلية: تمت الترجمة بنجاح دون أخطاء.
+1. يستمع `LabServer` على المنفذ 5000، وعند قبول اتصال (`accept`) يسجّل عنوان العميل في السجل.
+2. ينشئ `LabServer` **Thread جديداً لكل اتصال** ويشغّل فيه `ClientHandler`. لا يوجد Thread Pool.
+3. يقرأ `ClientHandler` رسالة واحدة (`Message`)، ثم يتحقق من الطلب ومن الجلسة قبل أي معالجة أخرى (القسم 7).
+4. إذا كان نوع الرسالة `BOOK_REQUEST` فإنه يقرأ الحقول `resourceId` و`userId` و`startTime` و`endTime` ويحوّلها إلى أنواعها (`int` و`LocalDateTime`).
+5. يفتح اتصالاً جديداً بقاعدة البيانات عبر `DatabaseConnection.getConnection()` داخل `try-with-resources`، ثم ينشئ `BookingDAO` و`BookingService` لهذا الطلب. لا يستدعي `ClientHandler` دوال الحجز في `BookingDAO` مباشرة، بل يمرّر الكائن إلى `BookingService`.
+6. تأخذ `BookingService.bookResource` قفل المورد، وتستدعي `BookingDAO.createBookingTransactional` داخل كتلة `synchronized`.
+7. تنفّذ `BookingDAO` الحجز داخل Transaction (القسم 4.2).
+8. يحوّل `ClientHandler` النتيجة إلى رد (`BOOK_SUCCESS` أو `BOOK_FAILED`) ويرسله، ثم يغلق المقبس (`socket`). كل اتصال يعالج رسالة واحدة ويرسل رداً واحداً.
+
+## 4. آليتا الحماية
+
+### 4.1 قفل Java (في BookingService)
+
+```java
+Object lock = resourceLocks.computeIfAbsent(resourceId, id -> new Object());
+synchronized (lock) {
+    return bookingDAO.createBookingTransactional(resourceId, userId, start, end);
+}
+```
+
+- يحمي `synchronized` عملية الحجز كلها، أي الفحص والحفظ معاً، لأنها تُنفَّذ داخل الكتلة نفسها.
+- يُستخدم كائن قفل مستقل لكل مورد. لذلك يقف طلبان على المورد نفسه (مثل `WS-001`) في الانتظار أحدهما بعد الآخر، بينما لا يعطّل حجز `WS-001` حجز `HK-001`.
+- يُحرَّر القفل تلقائياً عند الخروج من الكتلة، حتى لو حدث استثناء.
+- **نطاقه:** داخل برنامج السيرفر الواحد (JVM واحد) فقط.
+
+### 4.2 قفل قاعدة البيانات و Transaction (في BookingDAO)
+
+تنفّذ `createBookingTransactional` الخطوات الآتية بالترتيب:
+
+1. تتحقق من أن `resourceId` غير فارغ، وأن وقتي البداية والنهاية موجودان وأن النهاية بعد البداية، وإلا ترمي `SQLException`.
+2. تبدأ Transaction بـ `setAutoCommit(false)`.
+3. تنفّذ `SELECT status FROM lab_resources WHERE resource_id = ? FOR UPDATE`، فتقفل **صف المورد** في قاعدة البيانات حتى نهاية الـ Transaction. وأي اتصال آخر يطلب قفل الصف نفسه ينتظر حتى تنتهي هذه الـ Transaction.
+4. إذا لم يوجد المورد ترمي `SQLException("Resource does not exist.")`.
+5. إذا لم تكن حالته `AVAILABLE` ترمي `SQLException` تبدأ رسالتها بـ `Resource is not available`.
+6. تستدعي `hasOverlappingBooking`، فإذا وُجد تداخل ترمي `SQLException` رسالتها `Booking rejected: this resource is already booked during the selected time.`
+7. تُدخل الحجز في `time_slot_bookings` بالحالة `CONFIRMED`، وتقرأ رقم الحجز المولَّد.
+8. تنفّذ `commit()` وتعيد رقم الحجز.
+9. عند أي `SQLException` تنفّذ `rollback()` ثم تعيد رمي الخطأ، وفي كتلة `finally` تعيد `autoCommit` إلى قيمته السابقة.
+
+### 4.3 الفرق بين القفلين
+
+القفلان آليتان منفصلتان ولا تُعدّان آلية واحدة:
+
+| | قفل Java | قفل قاعدة البيانات |
+|---|---|---|
+| **الموضع** | `BookingService` | `BookingDAO` |
+| **الأدوات** | `static ConcurrentHashMap` و`computeIfAbsent` و`synchronized` | `SELECT ... FOR UPDATE` داخل Transaction |
+| **ما يُقفل** | كائن قفل لكل `resourceId` | صف المورد في جدول `lab_resources` |
+| **النطاق** | داخل JVM السيرفر فقط | داخل قاعدة البيانات، عبر اتصالات مختلفة |
+| **يُحرَّر عند** | الخروج من كتلة `synchronized` | `commit()` أو `rollback()` |
+
+يعمل القفلان معاً في التشغيل الحالي: يضمن قفل Java أن يمر طلب واحد فقط لكل مورد إلى قاعدة البيانات في السيرفر الواحد، ويضمن قفل قاعدة البيانات التسلسل نفسه على صف المورد حتى لو جاءت الطلبات من اتصالات أو برامج أخرى.
+
+## 5. قاعدة التداخل الزمني والحالات
+
+تفحص `hasOverlappingBooking` الاستعلام الآتي:
+
+```sql
+SELECT COUNT(*) FROM time_slot_bookings
+WHERE resource_id = ?
+  AND status IN ('PENDING', 'CONFIRMED')
+  AND start_time < ?   -- وقت النهاية المطلوب
+  AND end_time > ?     -- وقت البداية المطلوب
+```
+
+- يُعدّ الحجزان متداخلين إذا بدأ الموجود قبل انتهاء المطلوب وانتهى بعد بداية المطلوب. أما إذا انتهت فترة بالضبط عندما تبدأ الأخرى فلا يُعدّ ذلك تداخلاً.
+- يحتسب الفحص الحجوزات ذات الحالة `PENDING` والحالة `CONFIRMED` معاً. فأي صف بإحدى الحالتين لنفس المورد يمنع الفترة، أما الحجوزات `CANCELLED` و`COMPLETED` فلا يشملها الفحص ولا تمنع حجزاً جديداً.
+- الحجز الناجح عبر السيرفر يُسجَّل بالحالة `CONFIRMED` مباشرة. ولا توجد في الكود الحالي دالة تنشئ حجزاً بالحالة `PENDING`، لكن أي صف بهذه الحالة موجود في قاعدة البيانات سيُحتسب في فحص التداخل.
+
+## 6. الاستثناءات المخصصة
+
+الاستثناءات الثلاثة مستخدمة فعلياً في مسار التنفيذ:
+
+| الاستثناء | الشرط | يُرمى من | يُعالَج في | رد السيرفر |
+|---|---|---|---|---|
+| `InvalidSessionException` | الطلب فارغ، أو بياناته مفقودة، أو `sessionId` مفقود أو فارغ | `ClientHandler` | `ClientHandler` | `BOOK_FAILED` وسببه يبدأ بـ `Invalid session:` |
+| `ResourceUnavailableException` | رسالة خطأ قاعدة البيانات تحتوي `not available` (حالة المورد ليست `AVAILABLE`) | `BookingService` | `ClientHandler` | `BOOK_FAILED` وسببه نص الرسالة |
+| `DoubleBookingException` | رسالة خطأ قاعدة البيانات تحتوي `already booked` (تداخل مع حجز موجود) | `BookingService` | `ClientHandler` | `BOOK_FAILED` وسببه نص الرسالة |
+
+- تحوّل `BookingService` الخطأ القادم من `BookingDAO` إلى الاستثناء المناسب **بالبحث عن عبارة داخل نص رسالة الخطأ**. وأي رسالة أخرى تُعاد كما هي بصفتها `SQLException`.
+- أي خطأ آخر لا يُعالَج بالاستثناءين السابقين يصل إلى الفرع العام `catch (Exception ex)` في `ClientHandler`، ويُرسَل ردّاً `BOOK_FAILED` وسببه `Server error: ` متبوعاً بنص الخطأ، ويُسجَّل بمستوى خطأ. ويشمل ذلك الرسائل `Resource does not exist.` و`Invalid booking time.`، وأخطاء الاتصال بقاعدة البيانات، وغياب إعدادات `DB_URL` أو `DB_USER`، وحقول الطلب المفقودة أو الصيغة غير الصحيحة.
+
+## 7. التحقق من الجلسة
+
+- يُنفَّذ التحقق في `ClientHandler` **لكل رسالة قبل معرفة نوعها**، وقبل أي فحص للمورد أو للوقت.
+- يتأكد الكود من أن الطلب ليس فارغاً، وأن حقل البيانات موجود، وأن `sessionId` موجود وغير فارغ. ويُقبل أي نص غير فارغ، فلا تُقارَن القيمة بقائمة جلسات ولا توجد عملية تسجيل دخول. وهو تحقق شكلي هدفه تفعيل `InvalidSessionException` في مسار التنفيذ.
+- عند الفشل يُرسَل رد من النوع `BOOK_FAILED` وسببه `Invalid session: ...`، حتى لو لم يكن نوع الرسالة `BOOK_REQUEST`.
+- الرسالة ذات الجلسة الصحيحة التي نوعها ليس `BOOK_REQUEST` يرد عليها السيرفر بـ `ACK` ومعه `status = received`.
+
+## 8. ردود السيرفر
+
+| الحالة | نوع الرد | البيانات |
+|---|---|---|
+| حجز ناجح | `BOOK_SUCCESS` | `bookingId` |
+| تعارض أو مورد غير متاح | `BOOK_FAILED` | `reason` (نص رسالة الاستثناء) |
+| جلسة غير صالحة | `BOOK_FAILED` | `reason` = `Invalid session: ...` |
+| خطأ آخر | `BOOK_FAILED` | `reason` = `Server error: ...` |
+| رسالة غير حجز بجلسة صحيحة | `ACK` | `status` = `received` |
+
+## 9. التسجيل (Logging)
+
+- يكتب `AppLogger` السجل على الشاشة وفي الملف `logs/server.log` (مع إضافة الأسطر الجديدة في نهاية الملف)، بصيغة `SimpleFormatter`.
+- الأحداث المسجَّلة: بدء السيرفر ونجاح تشغيله على المنفذ، واتصال كل عميل جديد وعنوانه، ونوع كل طلب يصل، ونجاح الحجز مع رقمه (`info`)، ورفض الحجز بسبب تعارض أو عدم توفر المورد، والطلب ذي الجلسة غير الصالحة (`warning`)، وأخطاء معالجة الحجز وأخطاء الاتصال بالعميل وفشل إغلاق المقبس (`severe`)، وإيقاف السيرفر.
+
+## 10. تحليل: لماذا لا يوجد Deadlock في التصميم الحالي
+
+- يتعامل كل طلب مع **مورد واحد فقط**، ويأخذ بالترتيب نفسه دائماً: قفل Java لهذا المورد، ثم قفل صف المورد نفسه في قاعدة البيانات.
+- لا يوجد طلب ينتظر قفلاً على مورد وهو يمسك قفلاً على مورد آخر، فلا توجد دورة انتظار بين أقفال مختلفة.
+- قفل قاعدة البيانات لا يُؤخذ إلا بعد أخذ قفل Java، فلا ينتظر طلب قفل Java وهو يمسك قفل قاعدة البيانات لنفس المورد داخل السيرفر الواحد.
+
+هذا تحليل للتصميم، وليس بديلاً عن إثباته بالاختبار (انظر `docs/test_results.md`).
+
+## 11. حدود التصميم وملاحظات
+
+1. قفل Java يعمل داخل JVM واحد فقط، والحماية بين الاتصالات والبرامج المختلفة تعتمد على قفل صف قاعدة البيانات.
+2. تعتمد فعالية `SELECT ... FOR UPDATE` على أن جداول قاعدة البيانات تستخدم محرك تخزين يدعم قفل الصفوف مثل InnoDB (وهو الافتراضي في MySQL).
+3. تحويل أخطاء قاعدة البيانات إلى استثناءات يعتمد على نصوص الرسائل (`not available` و`already booked`). فإذا تغيّرت صياغة الرسائل في `BookingDAO` لم يعمل التحويل، وخرج الخطأ بصيغة `Server error`.
+4. لا يوجد كود يحذف الأقفال من `resourceLocks`، فيزداد عدد عناصر الخريطة بعدد قيم `resourceId` المختلفة التي يرسلها العملاء، بما فيها معرّفات لموارد غير موجودة.
+5. يُنشأ Thread جديد لكل اتصال دون حدّ أعلى، ويُفتح اتصال بقاعدة البيانات قبل انتظار قفل المورد، فيزداد عدد الاتصالات المفتوحة بزيادة الطلبات المتزامنة.
+6. التحقق من الجلسة شكلي (القسم 7)، وليس نظام مصادقة.
+
+## 12. الاختبارات
+
+تُوثَّق الاختبارات ونتائجها الفعلية في الملف `docs/test_results.md`.
+
+</div>
